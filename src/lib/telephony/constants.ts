@@ -31,6 +31,7 @@ export const OUTCOMES: { code: OutcomeCode; label: string }[] = [
   { code: "switched_off", label: "Phone off / unreachable" },
   { code: "existing_order_support", label: "Existing order / delivery query" },
   { code: "complaint", label: "Complaint" },
+  { code: "transferred", label: "Transferred to colleague" },
 ];
 
 export const OUTCOME_LABEL = Object.fromEntries(OUTCOMES.map((o) => [o.code, o.label])) as Record<
@@ -39,7 +40,7 @@ export const OUTCOME_LABEL = Object.fromEntries(OUTCOMES.map((o) => [o.code, o.l
 >;
 
 /** Outcomes that require notes in the wrap-up. */
-export const NOTES_REQUIRED: OutcomeCode[] = ["interested", "quote_sent", "callback", "not_interested"];
+export const NOTES_REQUIRED: OutcomeCode[] = ["interested", "quote_sent", "callback", "not_interested", "transferred"];
 
 /** Outcomes that require a next call date/time. */
 export const NEXT_CALL_REQUIRED: OutcomeCode[] = ["callback", "interested"];
@@ -55,7 +56,13 @@ export const CONNECTED_OUTCOMES: OutcomeCode[] = [
   "wrong_number",
   "existing_order_support",
   "complaint",
+  "transferred",
 ];
+
+export const PRESENCE_LABEL = { ready: "Available", on_call: "On a call", offline: "Offline" } as const;
+
+/** Source tag for calls placed from the softphone dial pad. */
+export const DIALER_SOURCE = "dialer";
 
 export const RECORDING_STATUS: Record<RecordingStatus, string> = {
   none: "Not recorded",

@@ -1,10 +1,11 @@
 "use client";
 
-import { FlaskConical, Headset, LayoutDashboard, Loader2, PhoneCall, Settings, Users } from "lucide-react";
+import { FlaskConical, LayoutDashboard, Loader2, PhoneCall, Settings, Users } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Badge, Button, Modal } from "@/components/ui";
+import { Button } from "@/components/ui";
+import { CustomerPanel } from "@/components/customers/CustomerPanel";
 import { Softphone } from "@/components/telephony/Softphone";
 import { WrapUpModal } from "@/components/telephony/WrapUpModal";
 import { CallDetailDrawer } from "@/components/telephony/CallDetailDrawer";
@@ -14,13 +15,7 @@ import { cn } from "@/lib/format";
 
 export function DashboardShell({ children }: { children: ReactNode }) {
   const t = useTelephony();
-  const router = useRouter();
   const pathname = usePathname();
-  const { setNavigator } = t;
-
-  useEffect(() => {
-    setNavigator((id) => router.push(`/dashboard/customers/${id}`));
-  }, [router, setNavigator]);
 
   if (!t.ready) {
     return (
@@ -85,10 +80,10 @@ export function DashboardShell({ children }: { children: ReactNode }) {
 
       {tel && (
         <>
+          <CustomerPanel />
+          <CallDetailDrawer />
           <Softphone />
           <WrapUpModal />
-          <CallDetailDrawer />
-          <NavigationPrompt />
         </>
       )}
       <Toaster />
@@ -153,7 +148,7 @@ function SimulatorMenu() {
           <p className="text-xs text-slate-500">Demo controls that stand in for real phone-system events.</p>
           <div>
             <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Incoming call</p>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-2 gap-1.5">
               <Button size="sm" variant="secondary" onClick={() => act(() => t.simulateInbound("known"))}>
                 Customer
               </Button>
@@ -162,6 +157,9 @@ function SimulatorMenu() {
               </Button>
               <Button size="sm" variant="secondary" onClick={() => act(() => t.simulateInbound("overflow"))}>
                 Overflow
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => act(() => t.simulateInbound("transfer"))}>
+                Transfer from colleague
               </Button>
             </div>
           </div>
@@ -179,6 +177,7 @@ function SimulatorMenu() {
             <Toggle label="Microphone blocked" checked={s.micBlocked} onChange={(v) => t.setSimulator({ micBlocked: v })} />
             <Toggle label="Phone system not configured" checked={s.notConfigured} onChange={(v) => t.setSimulator({ notConfigured: v })} />
             <Toggle label="Recordings fail" checked={s.recordingFails} onChange={(v) => t.setSimulator({ recordingFails: v })} />
+            <Toggle label="Transfer colleague doesn't answer" checked={s.transferNoAnswer} onChange={(v) => t.setSimulator({ transferNoAnswer: v })} />
           </div>
           <div className="flex gap-2 border-t border-slate-100 pt-3">
             <Button size="sm" variant="outline" onClick={() => act(t.simulateNetworkDrop)}>
@@ -219,37 +218,5 @@ function Toaster() {
         </div>
       ))}
     </div>
-  );
-}
-
-/** §3.3: on Answer we open the customer, but warn first if the agent has unsaved edits. */
-function NavigationPrompt() {
-  const t = useTelephony();
-  if (!t.pendingNavigation) return null;
-  return (
-    <Modal
-      open
-      onClose={() => t.resolveNavigation("stay")}
-      title="You have unsaved changes"
-      description="The caller's customer page is ready. Where do you want to open it?"
-      footer={
-        <>
-          <Button variant="ghost" onClick={() => t.resolveNavigation("stay")}>
-            Stay here
-          </Button>
-          <Button variant="outline" onClick={() => t.resolveNavigation("here")}>
-            Discard &amp; open here
-          </Button>
-          <Button onClick={() => t.resolveNavigation("new_tab")}>Open in new tab</Button>
-        </>
-      }
-    >
-      <p className="flex items-center gap-2 text-sm text-slate-600">
-        <Headset className="h-4 w-4 text-emerald-600" /> The call is connected. Your edits on this page are kept if you open the customer in a new tab.
-      </p>
-      <Badge tone="amber" className="mt-3">
-        Unsaved edits
-      </Badge>
-    </Modal>
   );
 }

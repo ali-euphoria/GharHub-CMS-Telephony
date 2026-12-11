@@ -21,6 +21,11 @@ export type CallStatus =
   | "failed"
   | "cancelled";
 
+export type TransferType = "blind" | "warm";
+
+/** Live availability of a colleague, from the PBX extension state. */
+export type Presence = "ready" | "on_call" | "offline";
+
 export type RecordingStatus = "none" | "pending" | "ready" | "failed";
 
 export type OutcomeCode =
@@ -35,7 +40,8 @@ export type OutcomeCode =
   | "wrong_number"
   | "switched_off"
   | "existing_order_support"
-  | "complaint";
+  | "complaint"
+  | "transferred";
 
 export interface CallRecord {
   id: string;
@@ -70,6 +76,16 @@ export interface CallRecord {
   wrapupCompletedAt: string | null;
   wrapupByUserId: string | null;
   contactHistoryId: string | null;
+  // Transfer (blind = sent straight through, warm = agent spoke to the colleague first)
+  /** Set on the leg the agent handed over. */
+  transferredToUserId: string | null;
+  /** Set on the new leg the colleague received. */
+  transferredFromUserId: string | null;
+  transferType: TransferType | null;
+  /** Why it was transferred; shown to the colleague while it rings. */
+  transferNote: string | null;
+  /** Calls placed from the dial pad may be closed without a wrap-up. */
+  wrapupSkippedAt: string | null;
   // Missed-call handling
   missedHandledAt: string | null;
   missedHandledByUserId: string | null;

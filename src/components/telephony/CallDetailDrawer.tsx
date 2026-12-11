@@ -1,7 +1,6 @@
 "use client";
 
 import { Download, Lock, Loader2, MicOff, AlertTriangle } from "lucide-react";
-import Link from "next/link";
 import { useMemo } from "react";
 import { Badge, Drawer } from "@/components/ui";
 import { DirectionIcon, OutcomeLabel, StatusBadge } from "./badges";
@@ -37,7 +36,8 @@ function Header({ call }: { call: CallRecord }) {
       </p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <StatusBadge status={call.status} />
-        {call.outcomeCode ? <Badge tone="violet">{<OutcomeLabel code={call.outcomeCode} />}</Badge> : call.endedAt && <Badge tone="amber">No wrap-up</Badge>}
+        {call.outcomeCode ? <Badge tone="violet">{<OutcomeLabel code={call.outcomeCode} />}</Badge> : call.endedAt && (call.wrapupSkippedAt ? <Badge tone="grey">Wrap-up skipped</Badge> : <Badge tone="amber">No wrap-up</Badge>)}
+        {(call.transferredToUserId || call.transferredFromUserId) && <Badge tone="violet">Transfer</Badge>}
         {call.isOverflow && <Badge tone="amber">Overflow</Badge>}
       </div>
     </div>
@@ -52,9 +52,28 @@ function Body({ call }: { call: CallRecord }) {
   const order = t.data.orders.find((o) => o.id === call.relatedOrderId);
 
   const steps: { label: string; at: string | null; detail?: string; tone: string }[] = [
-    { label: "Started", at: call.startedAt, detail: call.direction === "outbound" ? `by ${userName(call.agentId)}` : `on ${sim?.label}`, tone: "bg-slate-400" },
+    {
+      label: "Started",
+      at: call.startedAt,
+      detail: call.transferredFromUserId
+        ? `transferred by ${userName(call.transferredFromUserId)}${call.transferNote ? ` — “${call.transferNote}”` : ""}`
+        : call.direction === "outbound"
+          ? `by ${userName(call.agentId)}${call.source === "dialer" ? " from the dial pad" : ""}`
+          : `on ${sim?.label}`,
+      tone: "bg-slate-400",
+    },
     { label: "Ringing", at: call.ringingAt, tone: "bg-blue-500" },
     { label: "Answered", at: call.answeredAt, detail: call.answeredByUserId ? `by ${userName(call.answeredByUserId)}` : undefined, tone: "bg-emerald-500" },
+    ...(call.transferredToUserId
+      ? [
+          {
+            label: `Transferred to ${userName(call.transferredToUserId)}`,
+            at: call.endedAt,
+            detail: `${call.transferType === "warm" ? "Talked first (warm)" : "Sent straight through (blind)"}${call.transferNote ? ` — “${call.transferNote}”` : ""}`,
+            tone: "bg-violet-500",
+          },
+        ]
+      : []),
     { label: "Ended", at: call.endedAt, detail: call.failureReason ?? undefined, tone: call.status === "failed" ? "bg-red-500" : "bg-slate-600" },
   ];
 
@@ -124,7 +143,13 @@ function Body({ call }: { call: CallRecord }) {
             </dd>
           </dl>
         ) : (
-          <p className="text-slate-500">{call.endedAt ? "No wrap-up recorded for this call." : "Call still in progress."}</p>
+          <p className="text-slate-500">
+            {call.wrapupSkippedAt
+              ? `Skipped by ${userName(call.wrapupByUserId)} (dial-pad call) on ${formatDateTime(call.wrapupSkippedAt)}.`
+              : call.endedAt
+                ? "No wrap-up recorded for this call."
+                : "Call still in progress."}
+          </p>
         )}
       </section>
 
@@ -137,9 +162,15 @@ function Body({ call }: { call: CallRecord }) {
         {call.customerId && (
           <>
             <CallButton customerId={call.customerId} phone={call.number} source="call_detail" />
-            <Link href={`/dashboard/customers/${call.customerId}`} onClick={t.closeDrawer} className="inline-flex h-8 items-center rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-800 hover:bg-slate-50">
-              Open customer
-            </Link>
+            <button
+              onClick={() => {
+                t.closeDrawer();
+                t.openCustomerPanel(call.customerId!);
+              }}
+              className="inline-flex h-8 cursor-pointer items-center rounded-md border border-slate-300 px-3 text-xs font-medium text-slate-800 hover:bg-slate-50"
+            >
+              Show customer
+            </button>
           </>
         )}
       </div>

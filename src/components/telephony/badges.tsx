@@ -12,7 +12,8 @@ export function StatusBadge({ status }: { status: CallStatus }) {
   );
 }
 
-export function OutcomeLabel({ code }: { code: OutcomeCode | null }) {
+export function OutcomeLabel({ code, skipped }: { code: OutcomeCode | null; skipped?: boolean }) {
+  if (!code && skipped) return <span className="text-xs italic text-slate-500">Skipped (dial pad)</span>;
   if (!code) return <span className="text-xs italic text-amber-700">No wrap-up</span>;
   return <span className="text-sm text-slate-800">{OUTCOME_LABEL[code]}</span>;
 }

@@ -8,3 +8,13 @@
 body {
   font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
 }
+
+/* Slide-over panels */
+@keyframes slide-in-right {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+.slide-in-right { animation: slide-in-right 0.22s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .slide-in-right { animation: none; }
+}

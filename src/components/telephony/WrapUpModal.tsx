@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import { Button, Field, inputCls, Modal } from "@/components/ui";
 import { StatusBadge } from "./badges";
 import { OUTCOMES, RECORDING_STATUS, WRAPUP_REQUIRED } from "@/lib/telephony/constants";
-import { defaultOutcomeFor, nextCallRequired, notesRequired, validateWrapUp } from "@/lib/telephony/rules";
+import { canSkipWrapUp, defaultOutcomeFor, nextCallRequired, notesRequired, validateWrapUp } from "@/lib/telephony/rules";
 import { useLookups, useTelephony } from "@/lib/telephony/store";
 import type { CallRecord, OutcomeCode } from "@/lib/telephony/types";
 import { cn, formatDuration, formatPKR, fromLocalInput, toLocalInput } from "@/lib/format";
@@ -20,11 +20,14 @@ export function WrapUpModal() {
 
 function WrapUpForm({ call }: { call: CallRecord }) {
   const t = useTelephony();
-  const { customerName, sims, customers } = useLookups();
+  const { customerName, sims, customers, userName } = useLookups();
   const unknown = !call.customerId;
+  // Unknown inbound callers must be identified; a dialled number that isn't a customer may stay unlinked.
+  const linkRequired = unknown && call.direction === "inbound";
+  const skippable = canSkipWrapUp(call);
 
   const [outcome, setOutcome] = useState<OutcomeCode | null>(defaultOutcomeFor(call));
-  const [notes, setNotes] = useState("");
+  const [notes, setNotes] = useState(call.transferredToUserId ? (call.transferNote ?? "") : "");
   const [nextCallAt, setNextCallAt] = useState<string | null>(null);
   const [related, setRelated] = useState<string>("");
   const [linkMode, setLinkMode] = useState<"link" | "create">("link");
@@ -35,7 +38,7 @@ function WrapUpForm({ call }: { call: CallRecord }) {
   const [touched, setTouched] = useState(false);
 
   const customerId = unknown ? (linkMode === "link" ? linkedId : leadName.trim() ? "__new__" : null) : call.customerId;
-  const errors = validateWrapUp({ outcomeCode: outcome, notes, nextCallAt, needsCustomerLink: unknown, customerId });
+  const errors = validateWrapUp({ outcomeCode: outcome, notes, nextCallAt, needsCustomerLink: linkRequired, customerId });
   const valid = Object.keys(errors).length === 0;
 
   const effectiveCustomer = unknown ? (linkMode === "link" ? linkedId : null) : call.customerId;
@@ -72,13 +75,15 @@ function WrapUpForm({ call }: { call: CallRecord }) {
       relatedQuoteId: related.startsWith("Q-") ? related : null,
       relatedOrderId: related.startsWith("O-") ? related : null,
       customerId: unknown ? (linkMode === "link" ? linkedId : null) : call.customerId,
-      newLead: unknown && linkMode === "create" ? { name: leadName.trim(), city: leadCity.trim() } : null,
+      newLead: unknown && linkMode === "create" && leadName.trim() ? { name: leadName.trim(), city: leadCity.trim() } : null,
     });
   };
 
   // Connected outcomes first when the call was answered; system outcomes first otherwise.
   const systemCodes: OutcomeCode[] = ["no_answer", "busy", "switched_off", "wrong_number"];
-  const ordered = answered ? OUTCOMES : [...OUTCOMES.filter((o) => systemCodes.includes(o.code)), ...OUTCOMES.filter((o) => !systemCodes.includes(o.code))];
+  // "Transferred" only applies to the leg the agent handed over, and then it comes first.
+  const options = call.transferredToUserId ? [OUTCOMES.find((o) => o.code === "transferred")!, ...OUTCOMES.filter((o) => o.code !== "transferred")] : OUTCOMES.filter((o) => o.code !== "transferred");
+  const ordered = answered ? options : [...options.filter((o) => systemCodes.includes(o.code)), ...options.filter((o) => !systemCodes.includes(o.code))];
 
   return (
     <Modal
@@ -86,13 +91,26 @@ function WrapUpForm({ call }: { call: CallRecord }) {
       wide
       onClose={t.closeWrapUp}
       title="Call wrap-up"
-      description={WRAPUP_REQUIRED ? "Required before your next call. Saved to the call record and the customer's contact history." : "Saved to the call record and the customer's contact history."}
+      description={
+        skippable
+          ? "Dial-pad call: add the details now, or skip if there's nothing to log."
+          : call.transferredToUserId
+            ? `Log your part of the call. ${userName(call.transferredToUserId)} logs the outcome of the rest.`
+            : WRAPUP_REQUIRED
+              ? "Required before your next call. Saved to the call record and the customer's contact history."
+              : "Saved to the call record and the customer's contact history."
+      }
       footer={
         <>
           {!valid && touched && <p className="mr-auto text-xs text-red-600">Fill in the highlighted fields</p>}
           <Button variant="ghost" onClick={t.closeWrapUp}>
             Later
           </Button>
+          {skippable && (
+            <Button variant="outline" onClick={() => t.skipWrapUp(call.id)}>
+              Skip
+            </Button>
+          )}
           <Button onClick={save} disabled={!valid}>
             Save wrap-up
           </Button>
@@ -120,11 +138,17 @@ function WrapUpForm({ call }: { call: CallRecord }) {
         <Fact label="SIM">{sim?.label ?? "—"}</Fact>
         <Fact label="Recording">{RECORDING_STATUS[call.recordingStatus]}</Fact>
         {call.failureReason && <Fact label="Reason">{call.failureReason}</Fact>}
+        {call.transferredToUserId && (
+          <Fact label="Transferred to">
+            {userName(call.transferredToUserId)} ({call.transferType === "warm" ? "talked first" : "straight through"})
+          </Fact>
+        )}
+        {call.transferredFromUserId && <Fact label="Transferred by">{userName(call.transferredFromUserId)}</Fact>}
       </div>
 
       <div className="space-y-5">
         {unknown && (
-          <Field label="Who was this?" required error={touched ? errors.customer : undefined}>
+          <Field label={linkRequired ? "Who was this?" : "Who was this? (optional)"} required={linkRequired} error={touched ? errors.customer : undefined}>
             <div className="mb-2 inline-flex rounded-md border border-slate-200 p-0.5 text-sm">
               {(["link", "create"] as const).map((m) => (
                 <button

@@ -117,6 +117,11 @@ export function buildSeed(now = new Date()): SeedData {
     wrapupCompletedAt: null,
     wrapupByUserId: null,
     contactHistoryId: null,
+    transferredToUserId: null,
+    transferredFromUserId: null,
+    transferType: null,
+    transferNote: null,
+    wrapupSkippedAt: null,
     missedHandledAt: null,
     missedHandledByUserId: null,
   });

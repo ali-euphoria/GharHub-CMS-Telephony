@@ -118,7 +118,7 @@ export function CallHistoryTable({
                       {c.isOverflow && <span className="ml-1 text-xs text-amber-700">overflow</span>}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-slate-600">{c.number}</td>
-                    <td className="px-3 py-2.5">{c.endedAt ? <OutcomeLabel code={c.outcomeCode} /> : <span className="text-slate-400">—</span>}</td>
+                    <td className="px-3 py-2.5">{c.endedAt ? <OutcomeLabel code={c.outcomeCode} skipped={!!c.wrapupSkippedAt} /> : <span className="text-slate-400">—</span>}</td>
                     <td className="px-3 py-2.5">
                       <StatusBadge status={c.status} />
                     </td>

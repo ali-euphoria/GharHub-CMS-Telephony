@@ -2,9 +2,10 @@
 
 import {
   AlertTriangle,
+  ArrowRightLeft,
   ChevronDown,
   ClipboardCheck,
-  ExternalLink,
+  Delete,
   Headphones,
   Loader2,
   Mic,
@@ -15,13 +16,16 @@ import {
   PlugZap,
   Settings2,
   Unplug,
+  UserRound,
 } from "lucide-react";
-import Link from "next/link";
-import { useEffect, useState } from "react";
-import { Badge, Button, filterCls } from "@/components/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Badge, Button, filterCls, inputCls } from "@/components/ui";
 import { CallerCard } from "./CallerCard";
 import { useLookups, useTelephony } from "@/lib/telephony/store";
-import { canUseTelephony } from "@/lib/telephony/permissions";
+import { canUseTelephony, ROLE_LABEL } from "@/lib/telephony/permissions";
+import { DIALER_SOURCE, PRESENCE_LABEL } from "@/lib/telephony/constants";
+import { normalizeDialed, phoneKey } from "@/lib/telephony/rules";
+import type { CallRecord, TransferType } from "@/lib/telephony/types";
 import { useNow } from "@/lib/use-now";
 import { cn, formatDuration } from "@/lib/format";
 
@@ -35,6 +39,7 @@ type View =
   | "outbound_ringing"
   | "inbound_ringing"
   | "on_call"
+  | "transferring"
   | "wrapup"
   | "error";
 
@@ -48,6 +53,7 @@ const DOT: Record<View, string> = {
   outbound_ringing: "bg-blue-500 animate-pulse",
   inbound_ringing: "bg-blue-500 animate-pulse",
   on_call: "bg-emerald-500 animate-pulse",
+  transferring: "bg-amber-500 animate-pulse",
   wrapup: "bg-amber-500",
   error: "bg-red-500",
 };
@@ -62,14 +68,17 @@ const LABEL: Record<View, string> = {
   outbound_ringing: "Ringing…",
   inbound_ringing: "Incoming call",
   on_call: "On call",
+  transferring: "Transferring…",
   wrapup: "Wrap-up pending",
   error: "Error",
 };
 
 export function Softphone() {
   const t = useTelephony();
-  const { customerName, sims } = useLookups();
+  const { customerName: lookupName, sims } = useLookups();
+  const customerName = (id: string | null) => (id || call?.direction !== "outbound" ? lookupName(id) : "Unknown number");
   const [showAudio, setShowAudio] = useState(false);
+  const [transferFor, setTransferFor] = useState<string | null>(null);
   const call = t.activeCall;
   const now = useNow(!!call);
 
@@ -78,7 +87,7 @@ export function Softphone() {
     if (t.softphone === "no_extension") return "no_extension";
     if (call) {
       if (call.direction === "inbound" && call.status === "ringing") return "inbound_ringing";
-      if (call.status === "answered") return "on_call";
+      if (call.status === "answered") return t.transfer ? "transferring" : "on_call";
       return "outbound_ringing";
     }
     if (t.softphone === "error") return "error";
@@ -107,7 +116,7 @@ export function Softphone() {
   // Expand automatically when something needs attention.
   const { setCollapsed, collapsed } = t;
   useEffect(() => {
-    if (view === "inbound_ringing" || view === "error") setCollapsed(false);
+    if (view === "inbound_ringing" || view === "error" || view === "transferring") setCollapsed(false);
   }, [view, setCollapsed]);
 
   if (!t.ready || !canUseTelephony(t.user.role)) return null;
@@ -120,7 +129,7 @@ export function Softphone() {
     return (
       <button
         onClick={() => t.setCollapsed(false)}
-        className="fixed bottom-4 right-4 z-40 flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-white py-2 pl-3 pr-4 text-sm font-medium text-slate-800 shadow-lg hover:bg-slate-50"
+        className="fixed bottom-4 right-4 z-[55] flex cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-white py-2 pl-3 pr-4 text-sm font-medium text-slate-800 shadow-lg hover:bg-slate-50"
         aria-label={`Open softphone (${LABEL[view]})`}
       >
         <span className={cn("h-2.5 w-2.5 rounded-full", DOT[view])} />
@@ -132,7 +141,7 @@ export function Softphone() {
   }
 
   return (
-    <div className="fixed bottom-4 right-4 z-40 w-[22rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl" aria-live="polite">
+    <div className="fixed bottom-4 right-4 z-[55] w-[22rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl" aria-live="polite">
       {/* Header */}
       <div className="flex items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2.5">
         <div className="flex items-center gap-2 text-sm">
@@ -197,11 +206,11 @@ export function Softphone() {
 
         {view === "ready" && (
           <>
-            <p className="text-sm text-slate-600">Ready for calls. Use a Call button next to any customer number.</p>
             {showAudio && <AudioPicker />}
-            <Button variant="outline" size="sm" className="w-full" onClick={t.disconnect}>
-              <Unplug className="h-3.5 w-3.5" /> Disconnect
-            </Button>
+            <DialPad />
+            <button onClick={t.disconnect} className="mx-auto flex cursor-pointer items-center gap-1 text-xs text-slate-500 hover:text-slate-800">
+              <Unplug className="h-3 w-3" /> Disconnect
+            </button>
           </>
         )}
 
@@ -227,8 +236,15 @@ export function Softphone() {
               <span className="flex items-center gap-2 text-sm font-medium text-blue-700">
                 <PhoneIncoming className="h-4 w-4 animate-bounce" /> Incoming call
               </span>
-              {call.isOverflow ? <Badge tone="amber">Overflow</Badge> : <Badge tone="blue">Primary</Badge>}
+              {call.transferredFromUserId ? (
+                <Badge tone="violet">Transfer</Badge>
+              ) : call.isOverflow ? (
+                <Badge tone="amber">Overflow</Badge>
+              ) : (
+                <Badge tone="blue">Primary</Badge>
+              )}
             </div>
+            <TransferNote call={call} />
             <CallerCard call={call} />
             <div className="grid grid-cols-2 gap-2">
               <Button variant="danger" onClick={t.decline}>
@@ -241,9 +257,14 @@ export function Softphone() {
           </>
         )}
 
-        {view === "on_call" && call && (
+        {view === "on_call" && call && transferFor === call.id && <TransferPicker onClose={() => setTransferFor(null)} />}
+
+        {view === "transferring" && call && t.transfer && <ConsultView customer={customerName(call.customerId)} />}
+
+        {view === "on_call" && call && transferFor !== call.id && (
           <>
             <CallHeader name={customerName(call.customerId)} number={call.number} sim={sim?.label} />
+            <TransferNote call={call} />
             <div className="flex items-center justify-between rounded-md bg-emerald-50 px-3 py-2">
               <span className="flex items-center gap-2 text-sm font-medium text-emerald-800">
                 <span className="relative flex h-2 w-2">
@@ -255,19 +276,22 @@ export function Softphone() {
               <span className="text-lg font-semibold tabular-nums text-emerald-900">{timer}</span>
             </div>
             {t.muted && <p className="text-center text-xs font-medium text-amber-700">You are muted — the customer can&apos;t hear you</p>}
-            <div className="grid grid-cols-2 gap-2">
-              <Button variant={t.muted ? "secondary" : "outline"} onClick={t.toggleMute} aria-pressed={t.muted}>
+            <div className="grid grid-cols-3 gap-2">
+              <Button variant={t.muted ? "secondary" : "outline"} className="h-auto flex-col gap-0.5 px-1 py-2 text-xs" onClick={t.toggleMute} aria-pressed={t.muted}>
                 {t.muted ? <MicOff className="h-4 w-4 text-amber-700" /> : <Mic className="h-4 w-4" />}
                 {t.muted ? "Unmute" : "Mute"}
               </Button>
-              <Button variant="danger" onClick={t.hangUp}>
+              <Button variant="outline" className="h-auto flex-col gap-0.5 px-1 py-2 text-xs" onClick={() => setTransferFor(call.id)}>
+                <ArrowRightLeft className="h-4 w-4" /> Transfer
+              </Button>
+              <Button variant="danger" className="h-auto flex-col gap-0.5 px-1 py-2 text-xs" onClick={t.hangUp}>
                 <PhoneOff className="h-4 w-4" /> Hang up
               </Button>
             </div>
             {call.customerId && (
-              <Link href={`/dashboard/customers/${call.customerId}`} className="flex items-center justify-center gap-1.5 text-sm font-medium text-emerald-700 hover:underline">
-                Open customer <ExternalLink className="h-3.5 w-3.5" />
-              </Link>
+              <Button variant="ghost" size="sm" className="w-full text-emerald-700" onClick={() => t.openCustomerPanel(call.customerId!)}>
+                <UserRound className="h-4 w-4" /> Show customer
+              </Button>
             )}
           </>
         )}
@@ -306,6 +330,274 @@ export function Softphone() {
         )}
       </div>
     </div>
+  );
+}
+
+const KEYS: [string, string][] = [
+  ["1", ""],
+  ["2", "ABC"],
+  ["3", "DEF"],
+  ["4", "GHI"],
+  ["5", "JKL"],
+  ["6", "MNO"],
+  ["7", "PQRS"],
+  ["8", "TUV"],
+  ["9", "WXYZ"],
+  ["*", ""],
+  ["0", "+"],
+  ["#", ""],
+];
+
+/** Dial any number or search customers by name/number. Calls placed here can skip their wrap-up. */
+function DialPad() {
+  const t = useTelephony();
+  const [value, setValue] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const q = value.trim();
+  const isNumber = q !== "" && /^[\d\s+*#()-]+$/.test(q);
+  const dialed = normalizeDialed(q);
+  const blocked = t.callBlocked();
+
+  const matches = useMemo(() => {
+    if (!q) return [];
+    const lower = q.toLowerCase();
+    // Drop the 0 / 92 prefix so a partly typed number matches stored +92 numbers.
+    const key = phoneKey(q).replace(/^(?:92|0)/, "");
+    return t.data.customers
+      .flatMap((c) => {
+        const byName = !isNumber && c.name.toLowerCase().includes(lower);
+        return c.phones.filter((ph) => byName || (isNumber && key.length >= 3 && phoneKey(ph).includes(key))).map((ph) => ({ c, ph }));
+      })
+      .slice(0, 4);
+  }, [q, isNumber, t.data.customers]);
+
+  const press = (k: string) => {
+    setValue((v) => v + k);
+    inputRef.current?.focus();
+  };
+  const dial = () => {
+    if (!isNumber || !dialed.valid || blocked) return;
+    t.placeCall(null, dialed.display, DIALER_SOURCE);
+    setValue("");
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="relative">
+        <input
+          ref={inputRef}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && dial()}
+          placeholder="Enter a name or number"
+          aria-label="Name or number to call"
+          className="w-full border-0 border-b border-slate-200 bg-transparent px-8 py-1.5 text-center text-lg tabular-nums text-slate-900 placeholder:text-sm placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none"
+        />
+        {value && (
+          <button onClick={() => setValue((v) => v.slice(0, -1))} className="absolute right-0 top-1.5 cursor-pointer rounded p-1 text-slate-400 hover:text-slate-700" aria-label="Delete last digit">
+            <Delete className="h-4 w-4" />
+          </button>
+        )}
+      </div>
+
+      {matches.length > 0 && (
+        <ul className="divide-y divide-slate-100 rounded-md border border-slate-200 text-sm">
+          {matches.map(({ c, ph }) => (
+            <li key={c.id + ph}>
+              <button
+                disabled={!!blocked}
+                onClick={() => {
+                  t.placeCall(c.id, ph, DIALER_SOURCE);
+                  setValue("");
+                }}
+                className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <span className="min-w-0 truncate font-medium text-slate-800">{c.name}</span>
+                <span className="flex shrink-0 items-center gap-1.5 tabular-nums text-xs text-slate-500">
+                  {ph} <Phone className="h-3.5 w-3.5 text-emerald-600" />
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {isNumber && !dialed.valid && <p className="text-center text-xs text-slate-500">Keep typing — enter the full number</p>}
+      {q && !isNumber && matches.length === 0 && <p className="text-center text-xs text-slate-500">No customer with that name</p>}
+
+      <div className="mx-auto grid w-56 grid-cols-3 gap-x-5 gap-y-2">
+        {KEYS.map(([k, sub]) => (
+          <button
+            key={k}
+            onClick={() => press(k)}
+            className="flex h-12 w-12 cursor-pointer flex-col items-center justify-center justify-self-center rounded-full border border-slate-200 text-slate-800 hover:bg-slate-100 active:bg-slate-200"
+            aria-label={`Dial ${k}`}
+          >
+            <span className="text-lg leading-none">{k}</span>
+            {sub && <span className="text-[9px] font-medium tracking-widest text-slate-400">{sub}</span>}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-col items-center gap-1">
+        <button
+          onClick={dial}
+          disabled={!isNumber || !dialed.valid || !!blocked}
+          className="flex h-12 w-12 cursor-pointer items-center justify-center rounded-full bg-emerald-600 text-white shadow hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+          aria-label={isNumber && dialed.valid ? `Call ${dialed.display}` : "Call"}
+        >
+          <Phone className="h-5 w-5" />
+        </button>
+        {blocked ? (
+          <p className="text-xs text-amber-700">{blocked}</p>
+        ) : (
+          isNumber && dialed.valid && <p className="text-xs tabular-nums text-slate-500">{dialed.display}</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TransferNote({ call }: { call: CallRecord }) {
+  const { userName } = useLookups();
+  if (!call.transferredFromUserId) return null;
+  return (
+    <div className="rounded-md border border-violet-200 bg-violet-50 px-3 py-2 text-[13px] text-violet-900">
+      <p className="font-medium">Transferred by {userName(call.transferredFromUserId)}</p>
+      {call.transferNote && <p className="mt-0.5 opacity-90">&ldquo;{call.transferNote}&rdquo;</p>}
+    </div>
+  );
+}
+
+const PRESENCE_DOT = { ready: "bg-emerald-500", on_call: "bg-red-500", offline: "bg-slate-300", no_extension: "bg-slate-200" } as const;
+
+function TransferPicker({ onClose }: { onClose: () => void }) {
+  const t = useTelephony();
+  const [target, setTarget] = useState<string | null>(null);
+  const [mode, setMode] = useState<TransferType>("warm");
+  const [note, setNote] = useState("");
+  const ok = !!target && note.trim().length >= 3;
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <p className="text-sm font-semibold text-slate-900">Transfer call to</p>
+        <span className="text-xs text-slate-500">Customer stays connected</span>
+      </div>
+      <ul className="max-h-44 divide-y divide-slate-100 overflow-y-auto rounded-md border border-slate-200" role="radiogroup" aria-label="Transfer to">
+        {t.transferTargets.map((x) => (
+          <li key={x.user.id}>
+            <button
+              role="radio"
+              aria-checked={target === x.user.id}
+              disabled={!x.available}
+              onClick={() => setTarget(x.user.id)}
+              className={cn(
+                "flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-sm disabled:cursor-not-allowed disabled:opacity-50",
+                target === x.user.id ? "bg-emerald-50 ring-1 ring-inset ring-emerald-600" : "hover:bg-slate-50",
+              )}
+            >
+              <span className={cn("h-2 w-2 shrink-0 rounded-full", PRESENCE_DOT[x.presence])} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium text-slate-800">{x.user.name}</span>
+                <span className="block text-xs text-slate-500">
+                  {ROLE_LABEL[x.user.role]}
+                  {x.extension && ` · Ext ${x.extension}`}
+                </span>
+              </span>
+              <span className="shrink-0 text-xs text-slate-500">{x.presence === "no_extension" ? "No extension" : PRESENCE_LABEL[x.presence]}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+
+      <div className="grid grid-cols-2 gap-1 rounded-md border border-slate-200 p-0.5 text-sm" role="radiogroup" aria-label="Transfer type">
+        {(
+          [
+            ["warm", "Talk first"],
+            ["blind", "Transfer now"],
+          ] as const
+        ).map(([m, l]) => (
+          <button
+            key={m}
+            role="radio"
+            aria-checked={mode === m}
+            onClick={() => setMode(m)}
+            className={cn("cursor-pointer rounded px-2 py-1.5", mode === m ? "bg-slate-900 font-medium text-white" : "text-slate-600 hover:bg-slate-100")}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
+      <p className="text-xs text-slate-500">
+        {mode === "warm" ? "The customer waits on hold while you brief your colleague, then you hand over." : "The call goes straight to your colleague and you leave the call."}
+      </p>
+
+      <label className="block text-xs font-medium text-slate-700">
+        Reason <span className="text-red-600">*</span>
+        <textarea
+          rows={2}
+          className={cn(inputCls, "mt-1 text-sm")}
+          placeholder="Shown to your colleague, e.g. needs a discount approval"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+        />
+      </label>
+
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="outline" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button
+          variant="call"
+          disabled={!ok}
+          onClick={() => {
+            t.startTransfer(target!, mode, note.trim());
+            onClose();
+          }}
+        >
+          <ArrowRightLeft className="h-4 w-4" /> {mode === "warm" ? "Call colleague" : "Transfer"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Warm transfer in progress: customer on hold, agent talking to the colleague. */
+function ConsultView({ customer }: { customer: string }) {
+  const t = useTelephony();
+  const { userName } = useLookups();
+  const tr = t.transfer!;
+  const now = useNow(true);
+  const held = formatDuration(Math.max(0, (now - Date.parse(tr.startedAt)) / 1000));
+  const name = userName(tr.targetId);
+  return (
+    <>
+      <div className="flex items-center justify-between rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        <span>
+          <b>{customer}</b> is on hold
+        </span>
+        <span className="tabular-nums">{now ? held : "0:00"}</span>
+      </div>
+      <div className="rounded-md border border-slate-200 p-3">
+        {tr.stage === "ringing" ? (
+          <p className="flex items-center gap-2 text-sm text-blue-800">
+            <Loader2 className="h-4 w-4 animate-spin" /> Calling {name}…
+          </p>
+        ) : (
+          <p className="flex items-center gap-2 text-sm font-medium text-emerald-800">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" /> Talking to {name}
+          </p>
+        )}
+        <p className="mt-1 text-xs text-slate-500">&ldquo;{tr.note}&rdquo;</p>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="outline" onClick={t.cancelTransfer}>
+          Back to customer
+        </Button>
+        <Button variant="call" disabled={tr.stage !== "talking"} onClick={t.completeTransfer}>
+          <ArrowRightLeft className="h-4 w-4" /> Hand over
+        </Button>
+      </div>
+    </>
   );
 }
 
