@@ -45,7 +45,7 @@ Make recording access a single permission check so we can widen it later.
 2. **Wrap-up is mandatory** after every answered or attempted call (inbound and outbound). Agent cannot place a new call until the previous wrap-up is saved. Put this behind a config flag `TELEPHONY_WRAPUP_REQUIRED=true` so we can relax it.
 3. **PBX call record is the source of truth.** Saving a wrap-up also creates a linked entry in the existing Contact / "Have you called?" history (copy outcome, notes, duration, next call date, and store the PBX call ID on it). This keeps existing dashboards and KPIs working without agents double-logging. Agents should no longer need to open the manual form for calls made through the softphone.
 4. **One active call per agent.** No call waiting, no second call.
-5. **Not in Phase 0:** free-typed dialer, transfer, hold, conference, DTMF keypad, live team monitor, AI anything.
+5. **Not in Phase 0:** conference, DTMF keypad during a call, live team monitor, AI anything. *(Dial pad and transfer were added on 11 Dec 2026, see §10.1. Hold exists only while a "talk first" transfer is in progress.)*
 
 ---
 
@@ -294,3 +294,17 @@ Decided with Ali on 11 Dec 2026. These change the brief above:
 | Mute, timer, collapse, device picker | Done (checked in Chromium) |
 | No `prompt()` in admin | Done |
 | Tests: permissions, wrap-up rules, status transitions | Done (`npm test`) |
+
+### 10.1 Added after the first review (11 Dec 2026)
+
+Requested by Ali after seeing the first build:
+
+- **Customer slide-over instead of page navigation.** "Show customer" on a call, Answer on an inbound call, and "Show customer" in the call drawer all open the customer in a panel that slides over the current page. Nothing the agent was doing is lost, so the "unsaved changes" prompt is gone. "Open full page" in the panel still goes to the customer page.
+- **Dial pad** in the softphone when it's Ready. It takes a name or a number. Typing a name suggests matching customers; typing a number suggests customers with a matching number, and Pakistani numbers are normalised (`0300…`, `92300…` and `+92 300…` are the same). A dialled number that belongs to a customer is linked to them automatically.
+- **Wrap-up for dial-pad calls is optional.** The agent can add details or press **Skip**. A skipped call is stored with `wrapup_skipped_at` and shows "Skipped (dial pad)". Skipped calls count as *without* a wrap-up in the §9 metric. Calls from Call buttons still need a wrap-up.
+- **Transfer to a colleague** while on a call. The agent can pick anyone with telephony access who is Available; people on a call, offline or without an extension are shown but can't be picked. The agent chooses:
+  - **Talk first (warm):** the customer is on hold while the agent rings and briefs the colleague, then hands over or goes back to the customer.
+  - **Transfer now (blind):** the call goes straight to the colleague.
+  A reason is required and is shown to the colleague while their phone rings.
+- **Both people wrap up their part.** The agent who transferred gets outcome "Transferred to colleague" (new code `transferred`, notes required, pre-filled with the reason). The colleague's leg is a separate call record with `transferred_from_user_id` and needs its own wrap-up with the real outcome. A transfer the colleague never answers goes to their missed calls and needs no wrap-up.
+- New Simulator controls: "Transfer from colleague" (incoming) and "Transfer colleague doesn't answer".

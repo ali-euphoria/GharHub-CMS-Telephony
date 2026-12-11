@@ -27,10 +27,12 @@ npm run build
 
 - **Signed in as** (top right) switches between demo users: two sales agents, a manager, a super admin,
   a creator (no telephony UI) and an agent with no extension.
-- **Simulator** (top right) stands in for phone-system events: an incoming call (known customer, unknown number
-  or overflow), the result of the next outbound call (answer, no answer, busy, unreachable, gateway down),
+- **Simulator** (top right) stands in for phone-system events: an incoming call (known customer, unknown number,
+  overflow or a transfer from a colleague), a colleague not answering a transfer, the result of the next outbound call (answer, no answer, busy, unreachable, gateway down),
   a blocked microphone, "phone system not configured", failed recordings, a network drop, and resetting the demo data.
 - Pressing **Call** while offline connects the softphone first, then dials.
+- Once connected, the softphone shows a **dial pad**: type a number or a customer's name. Dial-pad calls can skip their wrap-up.
+- On a call, **Transfer** sends it to a colleague ("Talk first" or "Transfer now"). **Show customer** opens the customer in a slide-over panel without leaving the page.
 - Reloading or closing the tab mid-call ends the call; the wrap-up opens again on the next load.
 
 ## Where things are
